@@ -20,7 +20,6 @@ interface Declaration
 	property?: Member
 }
 
-let   cache    = new WeakMap<Type, Partial<Record<Event, readonly Declaration[]>>>()
 const metadata = {
 	afterDelete:  Symbol('afterDelete'),
 	aroundDelete: Symbol('aroundDelete'),
@@ -36,8 +35,6 @@ function addDeclaration(event: Event, target: object, declaration: Declaration)
 	if (contains(own, declaration)) return
 
 	decorate(name, [...own, declaration])(type)
-	// A base class declaration also affects cached results for subclasses.
-	cache = new WeakMap()
 }
 
 export function AfterDelete(target: object, method: Member, descriptor: PropertyDescriptor): void
@@ -99,25 +96,15 @@ function contains(declarations: readonly Declaration[], { handler, owner, proper
 
 export function declarationsOf(type: Type, event: Event): readonly Declaration[]
 {
-	let events = cache.get(type)
-	if (!events) {
-		events = {}
-		cache.set(type, events)
-	}
-
-	const cached = events[event]
-	if (cached) return cached
-
 	const parent    = Object.getPrototypeOf(type) as Type
 	const own       = ownDecoratorOf<readonly Declaration[]>(type, metadata[event], [])
-	const inherited = parent?.prototype ? declarationsOf(parent, event) : []
+	const inherited = parent?.prototype
+		? declarationsOf(parent, event)
+		: []
 
-	const declarations = inherited.length
+	return inherited.length
 		? [...inherited, ...own.filter(declaration => !contains(inherited, declaration))]
 		: own
-
-	events[event] = declarations
-	return declarations
 }
 
 function eventDecorator(event: Event, handler?: Handler | object, method?: Member, descriptor?: PropertyDescriptor)
@@ -172,7 +159,9 @@ export function hasStorageEvent(target: ObjectOrType, event: Event)
 export async function invoke<C extends object>(declaration: Declaration, object: object, context: C)
 {
 	const { handler, owner, property } = declaration
-	const event = (property === undefined) ? context : { ...context, property }
+	const event = (property === undefined)
+		? context
+		: { ...context, property }
 	if (typeof handler === 'function') {
 		return handler(object, event)
 	}
