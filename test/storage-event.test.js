@@ -19,18 +19,12 @@ const typescriptManifest = require.resolve('typescript/package.json')
 const tsc                = join(dirname(typescriptManifest), require(typescriptManifest).bin.tsc)
 const compilerArgs       = [
 	tsc,
-	'--declaration',
-	'--experimentalDecorators',
-	'--ignoreConfig',
-	'--module',
-	'nodenext',
+	'--noEmit',
+	'false',
 	'--outDir',
 	compiled,
-	'--skipLibCheck',
-	'--strict',
-	'--target',
-	'es2022',
-	join(__dirname, 'declarations.ts')
+	'--project',
+	join(__dirname, 'tsconfig.json')
 ]
 
 execFileSync(process.execPath, compilerArgs, { stdio: 'inherit' })
