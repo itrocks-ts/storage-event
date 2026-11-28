@@ -1,5 +1,7 @@
 const { DataSource }        = require('@itrocks/storage')
 const { AfterDelete }       = require('@itrocks/storage-event')
+const { AroundDelete }      = require('@itrocks/storage-event')
+const { AroundSave }        = require('@itrocks/storage-event')
 const { BeforeSave }        = require('@itrocks/storage-event')
 const { hasStorageEvent }   = require('@itrocks/storage-event')
 const { withStorageEvents } = require('@itrocks/storage-event')
@@ -57,6 +59,34 @@ class MemorySource extends DataSource
 }
 
 const Source = withStorageEvents(MemorySource)
+
+test('around handlers wrap the write and return its result', async () => {
+	class Item
+	{
+		calls = []
+	}
+
+	AroundSave(async (item, { save }) => {
+		item.calls.push('before save')
+		const saved = await save()
+		item.calls.push('after save')
+		return saved
+	})(Item)
+	AroundDelete(async (item, { delete: remove, id, key }) => {
+		assert.equal(id, 123)
+		assert.equal(key, 'id')
+		item.calls.push('before delete')
+		const removed = await remove()
+		item.calls.push('after delete')
+		return removed
+	})(Item)
+
+	const item   = new Item()
+	const source = new Source()
+	assert.equal(await source.save(item), item)
+	assert.equal(await source.delete(item), item)
+	assert.deepEqual(item.calls, ['before save', 'save', 'after save', 'before delete', 'delete', 'after delete'])
+})
 
 test('dispatches every decorator form around concrete adapter methods', async () => {
 	const document = new Document()

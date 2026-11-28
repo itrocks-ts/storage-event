@@ -72,7 +72,7 @@ export class Document
 }
 ```
 
-Both decorators accept the same forms on classes, fields and constructor parameter properties.
+The event decorators accept the same forms on classes, fields and constructor parameter properties.
 
 - `'methodName'` calls a method on the stored object with the event context.
 - `OtherClass, 'methodName'` or `[OtherClass, 'methodName']` calls a static method with the object and context.
@@ -86,6 +86,21 @@ The context supplies `source`, the storage adapter, and `property` for a field o
 For saving, `existing` is the object being updated when it is already connected. Register a continuation with
 `context.afterSave(saved => ...)` when a before-save handler needs the saved entity after a successful write.
 For deletion, `id` is the identifier captured before the adapter disconnected the object.
+
+Use `@AroundSave` or `@AroundDelete` when related work must run in the same transaction as the write. The handler
+opens its transaction, calls the continuation exactly once and returns its result.
+
+```ts
+AroundSave(async (document, { save, source }) => source.transaction(async () => {
+	const saved = await save()
+	await updateSearchIndex(source, saved)
+	return saved
+}))(Document)
+```
+
+Use `context.save()` for saving and `context.delete()` for deletion. The deletion context has the lookup `key`
+and `id` value. A deletion by identifier passes the stored class to the handler. Around handlers nest in
+registration order, with the first handler outermost.
 
 ## Use with it.rocks
 

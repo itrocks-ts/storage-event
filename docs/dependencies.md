@@ -4,22 +4,22 @@
 It has not yet been fully reviewed by a human. If anything seems unclear or incomplete,
 please feel free to contact the author of this package.*
 
-`withStorageEvents` wraps `save()` and `delete()` on a concrete data source. For an application using
-[`@itrocks/mysql-maintainer`](https://github.com/itrocks-ts/mysql-maintainer), the class exported by the
+`withStorageEvents` wraps `save()` and `delete()` on a concrete data source. For example, the class exported by an
 application's adapter module can be defined as follows.
 
 ```ts
-import { Mysql as MaintainedMysql } from '@itrocks/mysql-maintainer'
-import { withStorageEvents }        from '@itrocks/storage-event'
+import { Mysql as BaseMysql } from '@itrocks/mysql'
+import { withStorageEvents }  from '@itrocks/storage-event'
 
-export const Mysql = withStorageEvents(MaintainedMysql)
+export const Mysql = withStorageEvents(BaseMysql)
 ```
 
 Select that class in the application's data source composition. The mixin awaits `BeforeSave` handlers before
-calling the adapter and runs `AfterDelete` handlers after a successful call. A handler failure propagates to the
-caller. Transaction boundaries follow the adapter's implementation.
+calling the adapter and runs `AfterDelete` handlers after a successful call. Around handlers wrap the write
+itself and can supply a transaction. A handler failure propagates to the caller.
 
-An adapter implementing its own operation boundaries can use `hasStorageEvent(type, event)`, with event names
-`beforeSave` and `afterDelete`, to check for handlers. Use `saveWithEvents(source, object, save, { existing })`
-for a write, passing `existing` on updates. Call `runAfterDelete(source, object, id)` for each deleted object
-after a successful deletion. Use these helpers directly when the adapter owns the operation's event dispatch.
+An adapter implementing its own operation boundaries can use `saveWithEvents(source, object, save, { existing })`
+for a write, passing `existing` on updates. Wrap a deletion with `deleteWithEvents(source, target, id, key, remove)`.
+Call `runAfterDelete(source, object, id)` for each deleted object after a successful deletion.
+Set the static `[handlesStorageEvents]` property to `true` on an adapter that dispatches its own events.
+`withStorageEvents` returns such an adapter directly.

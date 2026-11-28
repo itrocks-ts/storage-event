@@ -1,16 +1,30 @@
-import type { Type }       from '@itrocks/class-type'
-import { typeOf }          from '@itrocks/class-type'
-import type { DataSource } from '@itrocks/storage'
-import type { Entity }     from '@itrocks/storage'
-import type { Identifier } from '@itrocks/storage'
-import type { MayEntity }  from '@itrocks/storage'
-import { declarationsOf }  from './event'
-import { hasStorageEvent } from './event'
-import { invoke }          from './event'
+import type { ObjectOrType } from '@itrocks/class-type'
+import type { Type }         from '@itrocks/class-type'
+import { typeOf }            from '@itrocks/class-type'
+import type { DataSource }   from '@itrocks/storage'
+import type { Entity }       from '@itrocks/storage'
+import type { Identifier }   from '@itrocks/storage'
+import type { MayEntity }    from '@itrocks/storage'
+import { declarationsOf }    from './event'
+import { hasStorageEvent }   from './event'
+import { invoke }            from './event'
 
 export interface AfterDeleteContext<S extends object = DataSource> extends Context<S>
 {
 	id?: Identifier
+}
+
+export interface AroundDeleteContext<S extends object = DataSource, Result = unknown> extends Context<S>
+{
+	delete(): Promise<Result>
+	id:  unknown
+	key: PropertyKey
+}
+
+export interface AroundSaveContext<S extends object = DataSource, T extends object = object> extends Context<S>
+{
+	existing?: Entity<T>
+	save(): Promise<Entity<T>>
 }
 
 export interface BeforeSaveContext<S extends object = DataSource> extends Context<S>
@@ -33,6 +47,18 @@ interface EventDataSource
 	save<T extends object>(object: MayEntity<T>): Promise<Entity<T>>
 }
 
+export const handlesStorageEvents = Symbol('handlesStorageEvents')
+
+export function deleteWithEvents<Result, S extends object = DataSource>(
+	source: S, target: ObjectOrType, id: unknown, key: PropertyKey, remove: () => Promise<Result>
+): Promise<Result>
+{
+	const events = declarationsOf(typeOf(target), 'aroundDelete')
+	return events.reduceRight((next, event) => () => {
+		return invoke(event, target, { delete: next, id, key, source }) as Promise<Result>
+	}, remove)()
+}
+
 export async function runAfterDelete<T extends object, S extends object = DataSource>(
 	source: S, object: T, id?: Identifier
 )
@@ -47,9 +73,14 @@ export function saveWithEvents<T extends object, S extends object = DataSource>(
 	source: S, object: T, save: () => Promise<Entity<T>>, options?: { existing?: Entity<T> }
 ): Promise<Entity<T>>
 {
-	const events = declarationsOf(typeOf(object), 'beforeSave')
+	const type   = typeOf(object)
+	const around = declarationsOf(type, 'aroundSave')
+	const events = declarationsOf(type, 'beforeSave')
+	const write  = around.reduceRight((next, event) => () => {
+		return invoke(event, object, { existing: options?.existing, save: next, source }) as Promise<Entity<T>>
+	}, save)
 	if (!events.length) {
-		return save()
+		return write()
 	}
 
 	const callbacks: ((saved: Entity) => void | Promise<void>)[] = []
@@ -66,7 +97,7 @@ export function saveWithEvents<T extends object, S extends object = DataSource>(
 			await invoke(event, object, context)
 		}
 
-		const saved = await save()
+		const saved = await write()
 		for (const callback of callbacks) {
 			await callback(saved)
 		}
@@ -75,29 +106,37 @@ export function saveWithEvents<T extends object, S extends object = DataSource>(
 	})()
 }
 
-export function withStorageEvents<Base extends Type<EventDataSource>>(base: Base): Base
+export function withStorageEvents<Base extends Type<EventDataSource>>(
+	base: Base & { [handlesStorageEvents]?: boolean }
+): Base
 {
+	if (base[handlesStorageEvents]) return base
+
 	return class extends base
 	{
 
 		override delete<T extends object>(object: Entity<T>, property?: keyof Entity<T>): Promise<T>
 		{
-			if (!hasStorageEvent(object, 'afterDelete')) {
+			const after = hasStorageEvent(object, 'afterDelete')
+			if (!after && !hasStorageEvent(object, 'aroundDelete')) {
 				return super.delete(object, property)
 			}
 
-			const id = object.id
+			const id      = object.id
+			const key     = property ?? 'id'
+			const deleted = deleteWithEvents(this, object, object[key], key, () => super.delete(object, property))
+			if (!after) return deleted
 
-			return super.delete(object, property).then(async deleted => {
+			return deleted.then(async result => {
 				await runAfterDelete(this, object, id)
 
-				return deleted
+				return result
 			})
 		}
 
 		override save<T extends object>(object: MayEntity<T>): Promise<Entity<T>>
 		{
-			if (!hasStorageEvent(object, 'beforeSave')) {
+			if (!hasStorageEvent(object, 'beforeSave') && !hasStorageEvent(object, 'aroundSave')) {
 				return super.save(object)
 			}
 

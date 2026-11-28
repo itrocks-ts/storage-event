@@ -9,7 +9,7 @@ import { parameterProperty } from '@itrocks/decorator/property'
 
 type Callback  = (...args: any[]) => unknown
 type Decorator = (target: object, member?: Member, descriptorOrIndex?: PropertyDescriptor | number) => void
-type Event     = 'afterDelete' | 'beforeSave'
+type Event     = 'afterDelete' | 'aroundDelete' | 'aroundSave' | 'beforeSave'
 type Handler   = Member | Callback | readonly [owner: object, method: Member]
 type Member    = string | symbol
 
@@ -21,7 +21,12 @@ interface Declaration
 }
 
 let   cache    = new WeakMap<Type, Partial<Record<Event, readonly Declaration[]>>>()
-const metadata = { afterDelete: Symbol('afterDelete'), beforeSave: Symbol('beforeSave') }
+const metadata = {
+	afterDelete:  Symbol('afterDelete'),
+	aroundDelete: Symbol('aroundDelete'),
+	aroundSave:   Symbol('aroundSave'),
+	beforeSave:   Symbol('beforeSave')
+}
 
 function addDeclaration(event: Event, target: object, declaration: Declaration)
 {
@@ -42,6 +47,24 @@ export function AfterDelete(owner: object, method: Member): Decorator
 export function AfterDelete(handler?: Handler | object, method?: Member, descriptor?: PropertyDescriptor)
 {
 	return eventDecorator('afterDelete', handler, method, descriptor)
+}
+
+export function AroundDelete(target: object, method: Member, descriptor: PropertyDescriptor): void
+export function AroundDelete(): Decorator
+export function AroundDelete(handler: Handler): Decorator
+export function AroundDelete(owner: object, method: Member): Decorator
+export function AroundDelete(handler?: Handler | object, method?: Member, descriptor?: PropertyDescriptor)
+{
+	return eventDecorator('aroundDelete', handler, method, descriptor)
+}
+
+export function AroundSave(target: object, method: Member, descriptor: PropertyDescriptor): void
+export function AroundSave(): Decorator
+export function AroundSave(handler: Handler): Decorator
+export function AroundSave(owner: object, method: Member): Decorator
+export function AroundSave(handler?: Handler | object, method?: Member, descriptor?: PropertyDescriptor)
+{
+	return eventDecorator('aroundSave', handler, method, descriptor)
 }
 
 export function BeforeSave(target: object, method: Member, descriptor: PropertyDescriptor): void
@@ -149,10 +172,9 @@ export function hasStorageEvent(target: ObjectOrType, event: Event)
 export async function invoke<C extends object>(declaration: Declaration, object: object, context: C)
 {
 	const { handler, owner, property } = declaration
-	const event                        = (property === undefined) ? context : { ...context, property }
+	const event = (property === undefined) ? context : { ...context, property }
 	if (typeof handler === 'function') {
-		await handler(object, event)
-		return
+		return handler(object, event)
 	}
 
 	const receiver = owner ?? object
@@ -161,10 +183,7 @@ export async function invoke<C extends object>(declaration: Declaration, object:
 		throw new TypeError(`Unknown storage event method ${String(handler)}`)
 	}
 
-	if (owner) {
-		await callback.call(owner, object, event)
-	}
-	else {
-		await callback.call(object, event)
-	}
+	return owner
+		? callback.call(owner, object, event)
+		: callback.call(object, event)
 }
