@@ -1,0 +1,48 @@
+{
+	"author": {
+		"name": "Baptiste Pillot",
+		"email": "baptiste@pillot.fr"
+	},
+	"dependencies": {
+		"@itrocks/class-type": "latest",
+		"@itrocks/decorator": "latest",
+		"@itrocks/storage": "latest"
+	},
+	"description": "Runs class-specific events around storage operations",
+	"devDependencies": {
+		"typescript": "^7.0"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"exports": "./cjs/storage-event.js",
+	"files": [
+		"LICENSE",
+		"README.md",
+		"cjs",
+		"docs",
+		"!**/*.map"
+	],
+	"homepage": "https://it.rocks",
+	"keywords": [
+		"backend",
+		"decorator",
+		"delete",
+		"event",
+		"it.rocks",
+		"mixin",
+		"save",
+		"storage"
+	],
+	"license": "LGPL-3.0-or-later",
+	"name": "@itrocks/storage-event",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/itrocks-ts/storage-event.git"
+	},
+	"scripts": {
+		"build": "tsc",
+		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
+	},
+	"version": "0.0.1"
+}

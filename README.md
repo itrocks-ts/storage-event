@@ -1,0 +1,93 @@
+[![npm version](https://img.shields.io/npm/v/@itrocks/storage-event?logo=npm)](https://www.npmjs.org/package/@itrocks/storage-event)
+[![npm downloads](https://img.shields.io/npm/dm/@itrocks/storage-event)](https://www.npmjs.org/package/@itrocks/storage-event)
+[![GitHub](https://img.shields.io/github/last-commit/itrocks-ts/storage-event?color=2dba4e&label=commit&logo=github)](https://github.com/itrocks-ts/storage-event)
+[![issues](https://img.shields.io/github/issues/itrocks-ts/storage-event)](https://github.com/itrocks-ts/storage-event/issues)
+[![discord](https://img.shields.io/discord/1314141024020467782?color=7289da&label=discord&logo=white)](https://25.re/ditr)
+
+# storage-event
+
+Runs class-specific events around storage operations.
+
+*This documentation was written by an artificial intelligence and may contain errors or approximations.
+It has not yet been fully reviewed by a human. If anything seems unclear or incomplete,
+please feel free to contact the author of this package.*
+
+## Installation
+
+```sh
+npm i @itrocks/storage-event
+```
+
+## Declare events
+
+Use TypeScript's `experimentalDecorators` option. Emit `.d.ts` files alongside compiled JavaScript to use
+the decorators on constructor parameter properties.
+
+```ts
+import { AfterDelete }             from '@itrocks/storage-event'
+import type { AfterDeleteContext } from '@itrocks/storage-event'
+import { BeforeSave }              from '@itrocks/storage-event'
+import type { BeforeSaveContext }  from '@itrocks/storage-event'
+
+function recordDeletion(document: Document, { id }: AfterDeleteContext)
+{
+	console.info('Removed document', id, document.title)
+}
+
+class SearchIndex
+{
+
+	static remove(document: Document, { id }: AfterDeleteContext)
+	{
+		console.info('Remove indexed document', id, document.title)
+	}
+
+}
+
+@AfterDelete(recordDeletion)
+export class Document
+{
+
+	lastModified = new Date()
+
+	constructor(
+		@BeforeSave('normaliseTitle')
+		@AfterDelete(SearchIndex, 'remove')
+		public title: string
+	) {}
+
+	normaliseTitle({ property }: BeforeSaveContext)
+	{
+		if (property === 'title') {
+			this.title = this.title.trim()
+		}
+	}
+
+	@BeforeSave
+	updateLastModified()
+	{
+		this.lastModified = new Date()
+	}
+
+}
+```
+
+Both decorators accept the same forms on classes, fields and constructor parameter properties.
+
+- `'methodName'` calls a method on the stored object with the event context.
+- `OtherClass, 'methodName'` or `[OtherClass, 'methodName']` calls a static method with the object and context.
+- `functionName` passes a function reference and calls it with the object and context.
+
+Put `@BeforeSave`, `@BeforeSave()`, `@AfterDelete`, or `@AfterDelete()` directly on a method to call that method.
+An instance method receives the context. A static method receives the object followed by the context.
+
+Handlers run in declaration registration order, with inherited handlers first. Identical declarations run once.
+The context supplies `source`, the storage adapter, and `property` for a field or constructor parameter property.
+For saving, `existing` is the object being updated when it is already connected. Register a continuation with
+`context.afterSave(saved => ...)` when a before-save handler needs the saved entity after a successful write.
+For deletion, `id` is the identifier captured before the adapter disconnected the object.
+
+## Use with it.rocks
+
+Attach events to the configured data source with `withStorageEvents`. See the
+[data source integration](docs/dependencies.md) for an example.
