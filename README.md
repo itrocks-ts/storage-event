@@ -104,5 +104,5 @@ registration order, with the first handler outermost.
 
 ## Use with it.rocks
 
-Attach events to the configured data source with `withStorageEvents`. See the
-[data source integration](docs/dependencies.md) for an example.
+Installing the package activates events on the configured data source when the framework loads the module configuration.
+See [data source integration](docs/dependencies.md).

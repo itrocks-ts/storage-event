@@ -20,6 +20,7 @@
 		"LICENSE",
 		"README.md",
 		"cjs",
+		"config.yaml",
 		"docs",
 		"!**/*.map"
 	],
@@ -44,5 +45,5 @@
 		"build": "tsc",
 		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
 	},
-	"version": "0.1.0"
+	"version": "0.2.0"
 }

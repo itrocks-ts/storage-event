@@ -1,0 +1,2 @@
+compose:
+  '@itrocks/storage:DataSource': .

@@ -1,12 +1,10 @@
 import type { ObjectOrType } from '@itrocks/class-type'
-import type { Type }         from '@itrocks/class-type'
 import { typeOf }            from '@itrocks/class-type'
 import type { DataSource }   from '@itrocks/storage'
 import type { Entity }       from '@itrocks/storage'
 import type { Identifier }   from '@itrocks/storage'
-import type { MayEntity }    from '@itrocks/storage'
-import { declarationsOf }    from './event'
-import { hasStorageEvent }   from './event'
+import type { SearchType }   from '@itrocks/storage'
+import { declarationsOf }  from './event'
 import { invoke }            from './event'
 
 export interface AfterDeleteContext<S extends object = DataSource> extends Context<S>
@@ -39,111 +37,76 @@ interface Context<S extends object>
 	source:    S
 }
 
-// Declare methods explicitly so the mixin can override them and call super.
-interface EventDataSource
-{
-	delete<T extends object>(object: Entity<T>, property?: keyof Entity<T>): Promise<T>
-	isObjectConnected<T extends object>(object: MayEntity<T>): object is Entity<T>
-	save<T extends object>(object: MayEntity<T>): Promise<Entity<T>>
-}
-
-export const handlesStorageEvents = Symbol('handlesStorageEvents')
-
-export function deleteWithEvents<Result, S extends object = DataSource>(
-	source: S, target: ObjectOrType, id: unknown, key: PropertyKey, remove: () => Promise<Result>
+export async function deleteWithEvents<T extends object, Result>(
+	source: DataSource,
+	target: ObjectOrType<T>,
+	id: unknown,
+	key: keyof Entity<T>,
+	remove: () => Promise<Result>,
+	object?: Entity<T>
 ): Promise<Result>
 {
-	const events = declarationsOf(typeOf(target), 'aroundDelete')
-	return events.reduceRight((next, event) => () => {
+	const type   = typeOf(target)
+	const around = declarationsOf(type, 'aroundDelete')
+	const after  = declarationsOf(type, 'afterDelete')
+	let   deleted: (readonly [T, Identifier])[] = []
+
+	const write = after.length ? async () => {
+		const rows = (object && (key === 'id'))
+			? [object]
+			: await source.search(type, { [key]: id } as SearchType<T>)
+		const before = rows.map(row => [row, row.id] as const)
+		const result = await remove()
+		deleted = before
+
+		return result
+	} : remove
+
+	const result = await around.reduceRight((next, event) => () => {
 		return invoke(event, target, { delete: next, id, key, source }) as Promise<Result>
-	}, remove)()
-}
-
-export async function runAfterDelete<T extends object, S extends object = DataSource>(
-	source: S, object: T, id?: Identifier
-)
-{
-	const events = declarationsOf(typeOf(object), 'afterDelete')
-	for (const event of events) {
-		await invoke(event, object, { id, source })
+	}, write)()
+	for (const [row, id] of deleted) {
+		for (const event of after) {
+			await invoke(event, row, { id, source })
+		}
 	}
+	return result
 }
 
-export function saveWithEvents<T extends object, S extends object = DataSource>(
-	source: S, object: T, save: () => Promise<Entity<T>>, options?: { existing?: Entity<T> }
+export async function saveWithEvents<T extends object>(
+	source: DataSource, object: T, save: () => Promise<Entity<T>>
 ): Promise<Entity<T>>
 {
 	const type   = typeOf(object)
 	const around = declarationsOf(type, 'aroundSave')
 	const events = declarationsOf(type, 'beforeSave')
-	const write  = around.reduceRight((next, event) => () => {
-		return invoke(event, object, { existing: options?.existing, save: next, source }) as Promise<Entity<T>>
+	if (!around.length && !events.length) return save()
+
+	const existing = source.isObjectConnected(object) ? object : undefined
+	const write    = around.reduceRight((next, event) => () => {
+		return invoke(event, object, { existing, save: next, source }) as Promise<Entity<T>>
 	}, save)
 	if (!events.length) {
 		return write()
 	}
 
 	const callbacks: ((saved: Entity) => void | Promise<void>)[] = []
-	const context: BeforeSaveContext<S>                          = {
+	const context: BeforeSaveContext                          = {
 		afterSave(callback) {
 			callbacks.push(callback)
 		},
-		existing: options?.existing,
+		existing,
 		source
 	}
 
-	return (async () => {
-		for (const event of events) {
-			await invoke(event, object, context)
-		}
-
-		const saved = await write()
-		for (const callback of callbacks) {
-			await callback(saved)
-		}
-
-		return saved
-	})()
-}
-
-export function withStorageEvents<Base extends Type<EventDataSource>>(
-	base: Base & { [handlesStorageEvents]?: boolean }
-): Base
-{
-	if (base[handlesStorageEvents]) return base
-
-	return class extends base
-	{
-
-		override delete<T extends object>(object: Entity<T>, property?: keyof Entity<T>): Promise<T>
-		{
-			const after = hasStorageEvent(object, 'afterDelete')
-			if (!after && !hasStorageEvent(object, 'aroundDelete')) {
-				return super.delete(object, property)
-			}
-
-			const id      = object.id
-			const key     = property ?? 'id'
-			const deleted = deleteWithEvents(this, object, object[key], key, () => super.delete(object, property))
-			if (!after) return deleted
-
-			return deleted.then(async result => {
-				await runAfterDelete(this, object, id)
-
-				return result
-			})
-		}
-
-		override save<T extends object>(object: MayEntity<T>): Promise<Entity<T>>
-		{
-			if (!hasStorageEvent(object, 'beforeSave') && !hasStorageEvent(object, 'aroundSave')) {
-				return super.save(object)
-			}
-
-			const existing = this.isObjectConnected(object) ? object : undefined
-
-			return saveWithEvents(this, object, () => super.save(object), { existing })
-		}
-
+	for (const event of events) {
+		await invoke(event, object, context)
 	}
+
+	const saved = await write()
+	for (const callback of callbacks) {
+		await callback(saved)
+	}
+
+	return saved
 }

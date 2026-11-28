@@ -1,10 +1,9 @@
-const { DataSource }        = require('@itrocks/storage')
-const { AfterDelete }       = require('@itrocks/storage-event')
-const { AroundDelete }      = require('@itrocks/storage-event')
-const { AroundSave }        = require('@itrocks/storage-event')
-const { BeforeSave }        = require('@itrocks/storage-event')
-const { hasStorageEvent }   = require('@itrocks/storage-event')
-const { withStorageEvents } = require('@itrocks/storage-event')
+const { AfterDelete }        = require('@itrocks/storage-event')
+const { AroundDelete }       = require('@itrocks/storage-event')
+const { AroundSave }         = require('@itrocks/storage-event')
+const { BeforeSave }         = require('@itrocks/storage-event')
+const { hasStorageEvent }    = require('@itrocks/storage-event')
+const { HasStorageEvents }   = require('@itrocks/storage-event')
 const assert                = require('node:assert/strict')
 const { execFileSync }      = require('node:child_process')
 const { mkdtempSync }       = require('node:fs')
@@ -33,32 +32,42 @@ execFileSync(process.execPath, compilerArgs, { stdio: 'inherit' })
 
 const { Document } = require(join(compiled, 'declarations.js'))
 
-class MemorySource extends DataSource
+class MemorySource extends HasStorageEvents
 {
 
-	async delete(object)
+	async remove(target, id, key)
 	{
-		object.calls.push('delete')
-		if (object.failDelete) {
-			throw new Error('delete failed')
+		const objects = (typeof target === 'function') ? await this.search(target, { [key]: id }) : [target]
+		for (const object of objects) {
+			object.calls.push('delete')
+			if (object.failDelete) {
+				throw new Error('delete failed')
+			}
+			this.records.delete(object.id)
 		}
-
-		return this.disconnectObject(object)
 	}
 
-	async save(object)
+	async persist(object)
 	{
 		object.calls.push('save')
 		if (object.failSave) {
 			throw new Error('save failed')
 		}
 
+		this.records.set(123, object)
 		return this.connectObject(object, 123)
 	}
 
+	async search(_type, criteria)
+	{
+		return [...this.records.values()].filter(object => Object.entries(criteria)
+			.every(([key, value]) => object[key] === value))
+	}
+
+	records = new Map
+
 }
 
-const Source = withStorageEvents(MemorySource)
 
 test('around handlers wrap the write and return its result', async () => {
 	class Item
@@ -82,7 +91,7 @@ test('around handlers wrap the write and return its result', async () => {
 	})(Item)
 
 	const item   = new Item()
-	const source = new Source()
+	const source = new MemorySource()
 	assert.equal(await source.save(item), item)
 	assert.equal(await source.delete(item), item)
 	assert.deepEqual(item.calls, ['before save', 'save', 'after save', 'before delete', 'delete', 'after delete'])
@@ -90,7 +99,7 @@ test('around handlers wrap the write and return its result', async () => {
 
 test('dispatches every decorator form around concrete adapter methods', async () => {
 	const document = new Document()
-	const source   = new Source()
+	const source   = new MemorySource()
 
 	assert.equal(await source.save(document), document)
 	assert.equal(await source.delete(document), document)
@@ -119,7 +128,7 @@ test('dispatches every decorator form around concrete adapter methods', async ()
 
 test('does not run successful-operation callbacks when saving or deleting fails', async () => {
 	const document = new Document()
-	const source   = new Source()
+	const source   = new MemorySource()
 
 	document.failDelete = true
 	document.failSave   = true
@@ -132,7 +141,7 @@ test('does not run successful-operation callbacks when saving or deleting fails'
 
 test('leaves operations on objects without storage events to the adapter', async () => {
 	const document = { calls: [] }
-	const source   = new Source()
+	const source   = new MemorySource()
 
 	assert.equal(hasStorageEvent(Object, 'beforeSave'), false)
 	assert.equal(await source.save(document), document)
@@ -162,7 +171,7 @@ test('uses inherited registrations in order without leaking to siblings', async 
 	assert.equal(hasStorageEvent(Child, 'beforeSave'), true)
 	assert.equal(hasStorageEvent(Sibling, 'afterDelete'), false)
 	for (const object of [new Child(), new Child(), new Sibling()]) {
-		const source = new Source()
+		const source = new MemorySource()
 		await source.save(object)
 		await source.delete(object)
 
@@ -171,4 +180,38 @@ test('uses inherited registrations in order without leaking to siblings', async 
 			: ['parent 1', 'parent 2', 'save', 'delete']
 		assert.deepEqual(object.calls, expected)
 	}
+})
+
+test('deleteId dispatches around once and after once for each matching row', async () => {
+	class Row
+	{
+		calls = []
+	}
+
+	const calls  = []
+	const source = new MemorySource()
+	const first  = source.connectObject(new Row(), 1)
+	const second = source.connectObject(new Row(), 2)
+	for (const row of [first, second]) {
+		row.group = 'shared'
+		source.records.set(row.id, row)
+	}
+
+	AroundDelete(async (target, { delete: remove, id, key }) => {
+		assert.equal(target, Row)
+		assert.equal(id, 'shared')
+		assert.equal(key, 'group')
+		calls.push('before')
+		await remove()
+		calls.push('after write')
+	})(Row)
+	AfterDelete((row, { id }) => {
+		assert.equal(id, row.id)
+		assert.deepEqual(row.calls, ['delete'])
+		calls.push(id)
+	})(Row)
+
+	await source.deleteId(Row, 'shared', 'group')
+	assert.deepEqual(calls, ['before', 'after write', 1, 2])
+	assert.equal(source.records.size, 0)
 })
