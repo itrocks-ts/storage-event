@@ -102,6 +102,43 @@ Use `context.save()` for saving and `context.delete()` for deletion. The deletio
 and `id` value. A deletion by identifier passes the stored class to the handler. Around handlers nest in
 registration order, with the first handler outermost.
 
+## Changed values
+
+`AfterChange` accepts the same class, property and method forms as the other event decorators.
+Its context contains `source` and `changes`, an array of `{ property, before, after }` snapshots.
+A property registration receives only its own change. A class registration receives all changed properties.
+Unchanged saves and failed writes do not invoke the event. Without a subscriber, saving performs no comparison read.
+
+```ts
+import { AfterChange }             from '@itrocks/storage-event'
+import type { AfterChangeContext } from '@itrocks/storage-event'
+
+function notify(document: Document, { changes }: AfterChangeContext)
+{
+	console.info(document, changes)
+}
+
+@AfterChange(notify)
+class Document
+{
+
+	title = ''
+
+}
+```
+
+Comparison reads the persisted runtime class and captures stable values before the write, then compares them with
+saved values. Date snapshots preserve their timestamp. Object references compare by identifier; collections compare
+those identifiers in their collection order. Embedded JSON retains its structure and fields instead of collapsing an
+embedded identifier. Null and undefined compare equally; invalid dates are absent. New empty text and collections
+are omitted. Getters, `Store(false)` and `SkipWrite` properties are excluded.
+Reflection requires registered class files and adjacent TypeScript declarations, as provided by it.rocks.
+
+The event runs after the adapter write and inside all `AroundSave` continuations. A surrounding transaction can
+therefore roll back both the object and an observer's work if that observer fails. The event does not open a
+transaction itself. `BeforeSave` handlers still run before those continuations; their normalisation is included in
+the stored comparison. Existing `context.afterSave()` callbacks retain their timing after the around-save chain.
+
 ## Use with it.rocks
 
 Installing the package activates events on the configured data source when the framework loads the module configuration.

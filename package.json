@@ -6,10 +6,14 @@
 	"dependencies": {
 		"@itrocks/class-type": "latest",
 		"@itrocks/decorator": "latest",
-		"@itrocks/storage": "latest"
+		"@itrocks/reflect": "latest",
+		"@itrocks/storage": "latest",
+		"@itrocks/store": "latest"
 	},
 	"description": "Runs class-specific events around storage operations",
 	"devDependencies": {
+		"@itrocks/class-file": "latest",
+		"@types/node": "^24.10",
 		"typescript": "^7.0"
 	},
 	"engines": {
@@ -45,5 +49,5 @@
 		"build": "tsc",
 		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
 	},
-	"version": "0.3.0"
+	"version": "0.4.0"
 }

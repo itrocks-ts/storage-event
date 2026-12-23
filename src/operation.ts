@@ -1,11 +1,19 @@
-import type { ObjectOrType } from '@itrocks/class-type'
-import { typeOf }            from '@itrocks/class-type'
-import type { DataSource }   from '@itrocks/storage'
-import type { Entity }       from '@itrocks/storage'
-import type { Identifier }   from '@itrocks/storage'
-import type { SearchType }   from '@itrocks/storage'
-import { declarationsOf }  from './event'
-import { invoke }            from './event'
+import type { ObjectOrType }   from '@itrocks/class-type'
+import { typeOf }              from '@itrocks/class-type'
+import type { DataSource }     from '@itrocks/storage'
+import type { Entity }         from '@itrocks/storage'
+import type { Identifier }     from '@itrocks/storage'
+import type { SearchType }     from '@itrocks/storage'
+import { changedProperties }   from './changes'
+import { changesBefore }       from './changes'
+import type { PropertyChange } from './changes'
+import { declarationsOf }      from './event'
+import { invoke }              from './event'
+
+export interface AfterChangeContext<S extends object = DataSource> extends Context<S>
+{
+	changes: readonly PropertyChange[]
+}
 
 export interface AfterDeleteContext<S extends object = DataSource> extends Context<S>
 {
@@ -73,26 +81,50 @@ export async function deleteWithEvents<T extends object, Result>(
 	return result
 }
 
+async function saveWithChanges<T extends object>(
+	source: DataSource, object: T, save: () => Promise<Entity<T>>
+): Promise<Entity<T>>
+{
+	const before  = await changesBefore(source, object)
+	const saved   = await save()
+	const changes = await changedProperties(source, saved, before)
+	if (!changes.length) return saved
+
+	for (const event of declarationsOf(typeOf(object), 'afterChange')) {
+		const selected = (event.property === undefined)
+			? changes
+			: changes.filter(change => change.property === event.property)
+		if (!selected.length) continue
+		await invoke(event, saved, { changes: selected, source })
+	}
+	return saved
+}
+
 export async function saveWithEvents<T extends object>(
 	source: DataSource, object: T, save: () => Promise<Entity<T>>
 ): Promise<Entity<T>>
 {
-	const type   = typeOf(object)
-	const around = declarationsOf(type, 'aroundSave')
-	const events = declarationsOf(type, 'beforeSave')
-	if (!around.length && !events.length) return save()
+	const type    = typeOf(object)
+	const around  = declarationsOf(type, 'aroundSave')
+	const changed = declarationsOf(type, 'afterChange')
+	const events  = declarationsOf(type, 'beforeSave')
+	if (!around.length && !events.length && !changed.length) {
+		return save()
+	}
 
 	const existing = source.isObjectConnected(object) ? object : undefined
-	const write    = around.reduceRight((next, event) => () => {
+	const write    = around.reduceRight((next, event) => () =>
+	{
 		return invoke(event, object, { existing, save: next, source }) as Promise<Entity<T>>
-	}, save)
+	}, changed.length ? () => saveWithChanges(source, object, save) : save)
 	if (!events.length) {
 		return write()
 	}
 
 	const callbacks: ((saved: Entity) => void | Promise<void>)[] = []
 	const context: BeforeSaveContext                          = {
-		afterSave(callback) {
+		afterSave(callback)
+		{
 			callbacks.push(callback)
 		},
 		existing,

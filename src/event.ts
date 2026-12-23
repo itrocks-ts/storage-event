@@ -9,7 +9,7 @@ import { parameterProperty } from '@itrocks/decorator/property'
 
 type Callback  = (...args: any[]) => unknown
 type Decorator = (target: object, member?: Member, descriptorOrIndex?: PropertyDescriptor | number) => void
-type Event     = 'afterDelete' | 'aroundDelete' | 'aroundSave' | 'beforeSave'
+type Event     = 'afterChange' | 'afterDelete' | 'aroundDelete' | 'aroundSave' | 'beforeSave'
 type Handler   = Member | Callback | readonly [owner: object, method: Member]
 type Member    = string | symbol
 
@@ -21,6 +21,7 @@ interface Declaration
 }
 
 const metadata = {
+	afterChange:  Symbol('afterChange'),
 	afterDelete:  Symbol('afterDelete'),
 	aroundDelete: Symbol('aroundDelete'),
 	aroundSave:   Symbol('aroundSave'),
@@ -35,6 +36,15 @@ function addDeclaration(event: Event, target: object, declaration: Declaration)
 	if (contains(own, declaration)) return
 
 	decorate(name, [...own, declaration])(type)
+}
+
+export function AfterChange(target: object, method: Member, descriptor: PropertyDescriptor): void
+export function AfterChange(): Decorator
+export function AfterChange(handler: Handler): Decorator
+export function AfterChange(owner: object, method: Member): Decorator
+export function AfterChange(handler?: Handler | object, method?: Member, descriptor?: PropertyDescriptor)
+{
+	return eventDecorator('afterChange', handler, method, descriptor)
 }
 
 export function AfterDelete(target: object, method: Member, descriptor: PropertyDescriptor): void
