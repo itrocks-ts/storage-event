@@ -142,6 +142,26 @@ test('dispatches property handlers only when their field changes', async () =>
 	assert.equal(received[0].source, source)
 })
 
+test('distinguishes creation from the first update of an empty field', async () =>
+{
+	class Item extends ChangingRecord {}
+	const received = []
+
+	AfterChange((_object, { changes, created }) =>
+	{
+		received.push([created, changes[0].before])
+	})(Item)
+
+	const object = Object.assign(new Item(), { text: 'first' })
+	const source = new ChangeSource()
+
+	await source.save(object)
+	object.optional = 'added'
+	await source.save(object)
+
+	assert.deepEqual(received, [[true, null], [false, null]])
+})
+
 test('does not inspect stored values without a change subscription', async () =>
 {
 	const object = { text: 'initial' }

@@ -105,7 +105,8 @@ registration order, with the first handler outermost.
 ## Changed values
 
 `AfterChange` accepts the same class, property and method forms as the other event decorators.
-Its context contains `source` and `changes`, an array of `{ property, before, after }` snapshots.
+Its context contains `source`, `created` and `changes`, an array of `{ property, before, after }` snapshots.
+`created` is true when no stored record existed before the write, even if the object already had an identifier.
 A property registration receives only its own change. A class registration receives all changed properties.
 Unchanged saves and failed writes do not invoke the event. Without a subscriber, saving performs no comparison read.
 

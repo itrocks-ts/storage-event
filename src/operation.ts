@@ -13,6 +13,7 @@ import { invoke }              from './event'
 export interface AfterChangeContext<S extends object = DataSource> extends Context<S>
 {
 	changes: readonly PropertyChange[]
+	created: boolean
 }
 
 export interface AfterDeleteContext<S extends object = DataSource> extends Context<S>
@@ -95,7 +96,7 @@ async function saveWithChanges<T extends object>(
 			? changes
 			: changes.filter(change => change.property === event.property)
 		if (!selected.length) continue
-		await invoke(event, saved, { changes: selected, source })
+		await invoke(event, saved, { changes: selected, created: before.created, source })
 	}
 	return saved
 }
